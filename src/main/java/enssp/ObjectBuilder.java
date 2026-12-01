@@ -33,7 +33,8 @@ import java.util.Set;
  *       constructor throws are discarded.</li>
  * </ul>
  * Interfaces and abstract classes other than the collection types above are not instantiated.
- * Choices are drawn from a generator seeded by the run's seed, so a run is reproducible.
+ * Choices are drawn from a generator seeded by the model seed ({@code --model-seed}), so a run is
+ * reproducible and the choices do not depend on the search seed.
  */
 public final class ObjectBuilder {
 

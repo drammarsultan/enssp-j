@@ -27,7 +27,9 @@ echo "Downloading JaCoCo 0.8.12"
 get https://github.com/jacoco/jacoco/releases/download/v0.8.12/jacoco-0.8.12.zip jacoco-0.8.12.zip
 (cd "$T" && unzip -q -o jacoco-0.8.12.zip lib/jacocoagent.jar lib/jacococli.jar)
 
-echo "Downloading EvoSuite 1.2.0 (baseline; runs on Java 8)"
+echo "Downloading EvoSuite 1.2.0 and its runtime (baseline; generation runs on Java 8)"
 get https://github.com/EvoSuite/evosuite/releases/download/v1.2.0/evosuite-1.2.0.jar evosuite-1.2.0.jar
+get https://github.com/EvoSuite/evosuite/releases/download/v1.2.0/evosuite-standalone-runtime-1.2.0.jar evosuite-standalone-runtime-1.2.0.jar
+rm -f "$T/jacoco-0.8.12.zip"
 
 echo "Done. Tools are in $(pwd)/$T"

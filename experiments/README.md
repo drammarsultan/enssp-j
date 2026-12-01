@@ -1,47 +1,76 @@
-# Illustrative evaluation
+# Evaluation of enSSP-J
 
-This directory reproduces the illustrative example of the enSSP-J paper.
+Everything in the paper's evaluation (Section 3) is produced by the scripts in this directory
+from the tagged release v1.2.0. The raw per-run files used in the paper are in `results/`.
 
-## Subjects
+## Setup
 
-| Class | Source | Notes |
-|---|---|---|
-| `sequences.Stack` | Symbolic PathFinder examples | linked stack |
-| `sequences.BinTree` | Visser et al., ISSTA 2006 (via SPF) | binary search tree |
-| `rbt.TreeMap` | Visser et al., ISSTA 2006 (via SPF) | red-black tree derived from `java.util.TreeMap` |
-| `org.apache.commons.collections4.queue.CircularFifoQueue` | Commons Collections 4.4 | bounded FIFO buffer |
-| `org.apache.commons.collections4.map.Flat3Map` | Commons Collections 4.4 | flat storage for ≤3 entries, then delegates to a hash map |
-| `org.apache.commons.collections4.map.LRUMap` | Commons Collections 4.4 | bounded map with least-recently-used eviction |
-| `org.apache.commons.collections4.list.TreeList` | Commons Collections 4.4 | list backed by an AVL tree |
-
-Coverage and mutation analysis consider the class together with its nested classes.
-
-## Configurations
-
-* `enssp`: enSSP-J with default settings (GA and reduction)
-* `enssp-noreduce`: enSSP-J without reduction
-* `random`: random event sequences, same budget, abstraction and archive rule
-* `ssp`: plain SSP, one test per sensitivity target, no GA and no reduction
-* `evosuite`: EvoSuite 1.2.0, default configuration, same search budget,
-  `no_runtime_dependency=true`
-
-## Running
+* JDK 11 (enSSP-J, all test runs, JaCoCo and PIT) and JDK 8 (EvoSuite 1.2.0 generation only).
+* Python 3 with SciPy and Matplotlib (for `summarize.py`).
+* On Linux distributions whose Java 8 enables the GNOME accessibility bridge, comment out the
+  `assistive_technologies=` line in `$JAVA8_HOME/jre/lib/accessibility.properties` (or
+  `/etc/java-8-openjdk/accessibility.properties`); otherwise EvoSuite's generated scaffolding fails
+  to initialise Swing and EvoSuite discards all tests.
 
 ```sh
 ../build.sh
-../examples/subjects/build-subjects.sh
-./setup-tools.sh                                   # PIT, JaCoCo, JUnit, EvoSuite
-JAVA8=/path/to/jdk8/bin/java python3 run_experiments.py --tools tools --seeds 5 --budget 30 \
-    --configs enssp,enssp-noreduce,random,ssp,evosuite
-python3 summarize.py results/runs.csv --out results
+sh ../examples/subjects/build-subjects.sh      # subject classes (downloads Commons Collections 4.4)
+sh setup-tools.sh                              # PIT 1.17.0, JaCoCo 0.8.12, JUnit 4.13.2, EvoSuite 1.2.0
+export JAVA=/path/to/jdk11/bin/java JAVA8=/path/to/jdk8/bin/java
 ```
 
-`run_experiments.py` appends one row per run to `results/runs.csv` and resumes where it
-stopped. For every run it:
+## Subjects (`subjects.csv`)
 
-1. generates the suite,
-2. compiles it and runs it under the JaCoCo agent (line and branch coverage),
-3. runs PIT 1.17.0 with its default mutators on the class under test and its nested classes.
+Seven *development* classes, used while enSSP-J was being designed, and eight *held-out* classes
+that were never run before the design was frozen. The held-out classes were drawn by a rule fixed
+in advance (`select_heldout.py`): public, concrete, top-level container classes of Apache Commons
+Collections 4.4 with a public no-argument constructor, excluding the development classes and three
+classes whose behaviour depends on time or garbage collection, sampled with a fixed seed.
+`list_candidates.java` lists the candidates from the release jar.
 
-Failures are logged in `results/failures.log` and never silently dropped.
-`results/` in this repository contains the raw `runs.csv` and the summaries used in the paper.
+## Main experiment (paper Tables 2-3, Fig. 2)
+
+```sh
+python3 run_experiments.py --tools tools --seeds 1-30 --jobs 2 --out results/main
+```
+
+Six configurations (`enssp`, `enssp-noreduce`, `random`, `random-noreduce`, `ssp`, `evosuite`),
+30 seeds, 30 s budget, abstraction bound 3. For each run the script generates the suite, runs it
+once under JaCoCo (line and branch coverage of the class and its nested classes; tests run and
+failing) and runs PIT with its default mutators on the class and its nested classes. EvoSuite
+runs with its runtime library and `use_separate_classloader=false`. One row per run is appended
+to `runs.csv`; an interrupted run resumes. Failures are logged in `failures.log`.
+
+## Secondary experiments
+
+```sh
+python3 run_experiments.py --tools tools --configs enssp --seeds 1-10 --bound 2 --jobs 2 --out results/bound2
+python3 run_experiments.py --tools tools --configs enssp --seeds 1-10 --bound 5 --jobs 2 --out results/bound5
+python3 run_experiments.py --tools tools --configs enssp,random --seeds 1-30 --order-aware --jobs 2 \
+  --only org.apache.commons.collections4.map.LRUMap,org.apache.commons.collections4.map.ListOrderedMap,org.apache.commons.collections4.bidimap.DualLinkedHashBidiMap \
+  --out results/order
+```
+
+## Real-fault case study (`realfaults/`)
+
+Uses the Apache Commons Collections bugs of Defects4J whose faulty class is a container class that
+enSSP-J can instantiate (16 of 28; the five SetUniqueList bugs are excluded because the class has
+no public constructor, and seven bugs are in utility, value or decorator classes).
+
+```sh
+git clone https://github.com/rjust/defects4j.git
+git clone https://github.com/apache/commons-collections.git
+python3 realfaults/prepare.py --d4j defects4j --repo commons-collections --out builds \
+  --bugs 1,2,4,6,7,8,9,10,12,13,14,18,20,22,27,28 --javac /path/to/jdk8/bin/javac
+python3 realfaults/run_realfaults.py --builds builds --tools tools \
+  --bugs 1,2,4,6,7,8,9,10,12,13,14,18,20,22,27,28 --seeds 1-10 --out results/realfaults
+```
+
+## Tables and figures
+
+```sh
+python3 summarize.py --results results --out results/summary
+```
+
+writes every table of the paper (`table_*.csv`/`.md`), `fig_mutation.png` and `stats.json`
+(Mann-Whitney U with Holm correction, Vargha-Delaney A12 with bootstrap confidence intervals).

@@ -3,18 +3,27 @@ enSSP-J's MIT licence. They are redistributed under their own licences:
 
 examples/subjects/src/sequences/BinTree.java, Stack.java
 examples/subjects/src/rbt/TreeMap.java
-  From Symbolic PathFinder (jpf-symbc), https://github.com/SymbolicPathFinder/jpf-symbc,
+  From the examples of Symbolic PathFinder (jpf-symbc), https://github.com/SymbolicPathFinder/jpf-symbc,
   directory src/examples. Copyright United States Government as represented by the
   Administrator of the National Aeronautics and Space Administration. Apache License 2.0.
-  BinTree and TreeMap are the binary-tree and red-black-tree subjects of
+  BinTree and TreeMap correspond to the binary search tree and red-black tree subjects of
   W. Visser, C. S. Pasareanu, R. Pelanek, "Test input generation for Java containers using
-  state matching", ISSTA 2006. TreeMap is derived from java.util.TreeMap.
+  state matching", ISSTA 2006; the files used here are the versions distributed with Symbolic
+  PathFinder. TreeMap is derived from java.util.TreeMap. Stack is a linked stack from the same
+  examples directory and is not one of the ISSTA 2006 subjects.
   Modifications for enSSP-J (marked "[enSSP-J]" in the source):
     - imports of gov.nasa.jpf.* and JPF annotations (@Preconditions, @Symbolic) removed;
     - TreeMap: JPF tree-construction helpers genTreeS*(), main(), and invariant checkers
       (consistency, ordered, wellConnected, redConsistency, blackHeight, blackConsistency)
       and the helper class Range removed. No map operation was changed.
 
-Apache Commons Collections 4.4 (CircularFifoQueue, Flat3Map, LRUMap, TreeList)
+Apache Commons Collections 4.4 (all classes in the org.apache.commons.collections4 package
+  used in the evaluation: CircularFifoQueue, Flat3Map, LRUMap, TreeList and the held-out
+  classes listed in experiments/subjects.csv)
   Not included in this repository; examples/subjects/build-subjects.sh downloads the
   unmodified release jar from Maven Central. Apache License 2.0.
+
+Apache Commons Collections, historical revisions (real-fault case study)
+  Not included; experiments/realfaults/prepare.py rebuilds the fixed and buggy versions from
+  the Apache git repository and the Defects4J patches. Apache License 2.0 (Commons Collections)
+  and MIT License (Defects4J).
