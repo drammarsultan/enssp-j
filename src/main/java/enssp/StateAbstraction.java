@@ -22,27 +22,36 @@ import java.util.Map;
  * nodes without a left child or the number of red nodes. Numeric values are abstracted to the
  * buckets {@code <0, 0, 1, ..., bound-1, >=bound}. Each distinct abstract state is later given a
  * unique system ID.</p>
+ *
+ * <p>With the order-aware option (enSSP-J 1.2.0, {@code --order-aware}), a further state variable
+ * records the iteration order of the first {@value #ORDER_PREFIX} elements of an object that is a
+ * {@link Map} (its keys) or an {@link Iterable}, as the rank pattern of those elements (for
+ * example {@code 201} for the keys 7, 2, 4). Without it, two maps holding the same entries in a
+ * different recency order, as in an LRU map, have the same abstract state.</p>
  */
 public final class StateAbstraction {
 
     private static final int MAX_NODES = 20_000;
     private final int bound;
     private final List<Field> fields;
-    private final List<Event> observers;
+    private final List<LocalEvent> observers;
+    static final int ORDER_PREFIX = 4;
     private final boolean shape;
+    private final boolean orderAware;
 
-    public StateAbstraction(Class<?> cut, List<Event> observers, int bound) {
-        this(cut, observers, bound, true);
+    public StateAbstraction(Class<?> cut, List<LocalEvent> observers, int bound) {
+        this(cut, observers, bound, true, false);
     }
 
-    public StateAbstraction(Class<?> cut, List<Event> observers, int bound, boolean shape) {
+    public StateAbstraction(Class<?> cut, List<LocalEvent> observers, int bound, boolean shape, boolean orderAware) {
         this.bound = bound;
         this.shape = shape;
+        this.orderAware = orderAware;
         this.observers = new ArrayList<>(observers);
         this.fields = instanceFields(cut);
     }
 
-    public List<Event> observers() { return observers; }
+    public List<LocalEvent> observers() { return observers; }
 
     public String abstractState(Object obj) {
         StringBuilder b = new StringBuilder();
@@ -51,7 +60,7 @@ public final class StateAbstraction {
             try { v = f.get(obj); } catch (Exception e) { continue; }
             b.append(f.getName()).append('=').append(abstractValue(v, bound)).append(';');
         }
-        for (Event o : observers) {
+        for (LocalEvent o : observers) {
             String r;
             try { r = abstractValue(o.invoke(obj), bound); }
             catch (Throwable t) { r = "ex:" + t.getClass().getSimpleName(); }
@@ -64,7 +73,28 @@ public final class StateAbstraction {
                 b.append(';').append(e.getKey()).append('=').append(bucket(e.getValue(), bound));
             }
         }
+        if (orderAware) b.append(";order=").append(orderPattern(obj));
         return b.toString();
+    }
+
+    /** Rank pattern of the first elements in iteration order, or "-" if the object is not iterable. */
+    static String orderPattern(Object obj) {
+        Iterable<?> it = obj instanceof Map ? ((Map<?, ?>) obj).keySet() : obj instanceof Iterable ? (Iterable<?>) obj : null;
+        if (it == null) return "-";
+        List<String> keys = new ArrayList<>();
+        try {
+            for (Object o : it) {
+                if (keys.size() == ORDER_PREFIX) break;
+                keys.add(o == null ? "\u0000null" : o instanceof Number ? String.format("%020.6f", ((Number) o).doubleValue() + 1e9) : String.valueOf(o));
+            }
+        } catch (RuntimeException e) {
+            return "ex";
+        }
+        List<String> sorted = new ArrayList<>(keys);
+        java.util.Collections.sort(sorted);
+        StringBuilder p = new StringBuilder();
+        for (String k : keys) p.append(sorted.indexOf(k));
+        return p.toString();
     }
 
     // ---------------------------------------------------------------- value abstraction

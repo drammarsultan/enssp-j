@@ -21,6 +21,7 @@ public class EndToEndTest {
     @Test public void ensspWithoutReduction() throws Exception { check("enssp", false); }
     @Test public void random() throws Exception { check("random", true); }
     @Test public void ssp() throws Exception { check("ssp", true); }
+    @Test public void randomWithoutReduction() throws Exception { check("random", false); }
 
     private void check(String mode, boolean reduce) throws Exception {
         Path out = Files.createTempDirectory("enssp-e2e");
@@ -77,5 +78,55 @@ public class EndToEndTest {
         } catch (Exception e) {
             assertTrue(e instanceof IllegalArgumentException);
         }
+    }
+
+    @Test
+    public void writesTheStateModel() throws Exception {
+        Config c = new Config();
+        c.className = "enssp.fixtures.BoundedStack";
+        c.outDir = Files.createTempDirectory("enssp-model").toString();
+        c.budgetSeconds = 5;
+        Map<String, Object> r = Main.run(c);
+        String json = new String(Files.readAllBytes(Path.of((String) r.get("modelFile"))), java.nio.charset.StandardCharsets.UTF_8);
+        assertTrue(json.contains("\"systemIds\""));
+        assertTrue(json.contains("\"abstractState\""));
+        assertTrue(json.contains("\"targets\""));
+        assertTrue(json.contains("\"covered\": true"));
+        assertEquals(Boolean.FALSE, r.get("stateLimitReached"));
+    }
+
+    @Test
+    public void survivesAClassThatExitsAndHangs() throws Exception {
+        Config c = new Config();
+        c.className = "enssp.fixtures.Hazard";
+        c.outDir = Files.createTempDirectory("enssp-hazard").toString();
+        c.budgetSeconds = 8;
+        Map<String, Object> r = Main.run(c);
+        assertTrue((Integer) r.get("workerExits") > 0);
+        assertTrue((Integer) r.get("tests") > 0);
+    }
+
+    /** Needs JUNIT5_JAR = junit-platform-console-standalone jar; skipped otherwise. */
+    @Test
+    public void junit5SuiteCompilesAndPasses() throws Exception {
+        String jupiter = System.getenv("JUNIT5_JAR");
+        org.junit.Assume.assumeTrue("JUNIT5_JAR not set", jupiter != null);
+        Config c = new Config();
+        c.className = "enssp.fixtures.BoundedStack";
+        c.outDir = Files.createTempDirectory("enssp-j5").toString();
+        c.budgetSeconds = 5;
+        c.junit = 5;
+        Map<String, Object> r = Main.run(c);
+        Path test = Path.of((String) r.get("testFile"));
+        String cp = System.getProperty("java.class.path") + File.pathSeparator + jupiter;
+        Path classes = Files.createTempDirectory("enssp-j5-classes");
+        int rc = ToolProvider.getSystemJavaCompiler().run(null, null, null, "-nowarn", "-cp", cp, "-d", classes.toString(), test.toString());
+        assertEquals("generated JUnit 5 suite must compile", 0, rc);
+        Process p = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-jar", jupiter,
+            "--class-path", cp + File.pathSeparator + classes, "--select-class", "enssp.fixtures.BoundedStack_ESSP_Test",
+            "--disable-banner", "--details=summary").redirectErrorStream(true).start();
+        String out = new String(p.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        assertEquals("JUnit 5 run failed:\n" + out, 0, p.waitFor());
+        assertTrue(out, out.contains(r.get("tests") + " tests successful"));
     }
 }

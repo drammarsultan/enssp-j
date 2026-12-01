@@ -1,40 +1,37 @@
 package enssp;
 
-import java.lang.reflect.Constructor;
-import java.lang.reflect.Executable;
-import java.lang.reflect.InvocationTargetException;
-import java.lang.reflect.Method;
-import java.util.Arrays;
-
 /**
- * An event in the SSP sense: one invocation of an access program (a public method or
- * constructor of the module under test) with fixed concrete arguments.
+ * An event in the SSP sense, as the controller sees it: one invocation of an access program (a
+ * public method or constructor of the module under test) with fixed concrete arguments. It
+ * carries only metadata; the call itself is made by the {@link Worker} process, which holds the
+ * reflective {@link LocalEvent} with the same index.
  */
 public final class Event {
 
-    private final Executable exec;
-    private final Object[] args;
+    private final int index;
+    private final boolean constructor;
     private final String signature;
     private final String key;
+    private final String name;
+    private final String declaringClass;
+    private final String argsText;
+    private boolean observerCandidate;
 
-    public Event(Executable exec, Object[] args) {
-        this.exec = exec;
-        this.args = args.clone();
-        this.signature = signatureOf(exec);
-        this.key = signature + Arrays.deepToString(args);
+    public Event(int index, boolean constructor, String signature, String key, String name,
+                 String declaringClass, String argsText) {
+        this.index = index;
+        this.constructor = constructor;
+        this.signature = signature;
+        this.key = key;
+        this.name = name;
+        this.declaringClass = declaringClass;
+        this.argsText = argsText;
     }
 
-    static String signatureOf(Executable e) {
-        StringBuilder b = new StringBuilder(e instanceof Constructor ? "<init>" : e.getName()).append('(');
-        Class<?>[] p = e.getParameterTypes();
-        for (int i = 0; i < p.length; i++) {
-            if (i > 0) b.append(',');
-            b.append(p[i].getSimpleName());
-        }
-        return b.append(')').toString();
-    }
+    /** Position in the worker's constructor list (constructors) or event list (methods). */
+    public int index() { return index; }
 
-    public boolean isConstructor() { return exec instanceof Constructor; }
+    public boolean isConstructor() { return constructor; }
 
     /** Access-program signature, e.g. {@code put(Object,Object)}. */
     public String signature() { return signature; }
@@ -42,46 +39,21 @@ public final class Event {
     /** Signature plus concrete arguments; unique per event. */
     public String key() { return key; }
 
-    public Class<?> returnType() {
-        return exec instanceof Method ? ((Method) exec).getReturnType() : exec.getDeclaringClass();
-    }
-
-    public Executable executable() { return exec; }
-
-    /** Invokes the event; checked and unchecked exceptions thrown by the module are rethrown unwrapped. */
-    public Object invoke(Object target) throws Throwable {
-        Object[] a = args;
-        for (Object o : args) {
-            if (o instanceof Recipe) {  // object arguments (--object-args): fresh objects for every call
-                a = new Object[args.length];
-                for (int i = 0; i < args.length; i++) a[i] = Recipe.value(args[i]);
-                break;
-            }
-        }
-        try {
-            if (exec instanceof Constructor) return ((Constructor<?>) exec).newInstance(a);
-            return ((Method) exec).invoke(target, a);
-        } catch (InvocationTargetException ite) {
-            throw ite.getCause();
-        }
-    }
-
     /** Java source for this call on variable {@code receiver} (ignored for constructors). */
     public String javaCall(String receiver) {
-        StringBuilder b = new StringBuilder();
-        if (exec instanceof Constructor) {
-            b.append("new ").append(exec.getDeclaringClass().getCanonicalName());
-        } else {
-            b.append(receiver).append('.').append(exec.getName());
-        }
-        b.append('(');
-        Class<?>[] p = exec.getParameterTypes();
-        for (int i = 0; i < args.length; i++) {
-            if (i > 0) b.append(", ");
-            b.append(ArgumentPool.literal(args[i], p[i]));
-        }
-        return b.append(')').toString();
+        return (constructor ? "new " + declaringClass : receiver + "." + name) + "(" + argsText + ")";
     }
+
+    String name() { return name; }
+
+    String declaringClass() { return declaringClass; }
+
+    String argsText() { return argsText; }
+
+    /** Zero-argument, non-void method: may turn out to be a pure observer. */
+    boolean observerCandidate() { return observerCandidate; }
+
+    Event observerCandidate(boolean c) { this.observerCandidate = c; return this; }
 
     @Override
     public String toString() { return key; }

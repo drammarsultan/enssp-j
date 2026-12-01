@@ -1,147 +1,166 @@
 #!/usr/bin/env python3
 """
-Illustrative evaluation of enSSP-J.
+Evaluation of enSSP-J (paper: Section 3).
 
-For every subject class, generator configuration and seed this script
-  1. generates a JUnit 4 suite (enSSP-J modes, or EvoSuite),
-  2. compiles it and runs it once with the JaCoCo agent (line and branch coverage),
-  3. runs PIT mutation analysis with its default mutators on the class under test,
-and appends one row per run to <out>/runs.csv. Nothing is estimated: every value in the
-CSV is read from the tools' own reports.
+For every subject class, configuration and seed this script
+  1. generates a JUnit 4 suite (enSSP-J in one of its modes, or EvoSuite),
+  2. compiles it and runs it once under the JaCoCo agent (line and branch coverage of the
+     class and its nested classes; number of tests run and failing),
+  3. runs PIT mutation analysis (default mutators) on the class and its nested classes,
+and appends one row per run to <out>/runs.csv. Every value is read from the tools' own
+reports; nothing is estimated. Interrupted runs resume where they stopped.
 
-Usage:
-  python3 experiments/run_experiments.py --tools <dir> [--seeds 10] [--budget 30]
-         [--configs enssp,enssp-noreduce,random,ssp,evosuite] [--out experiments/results]
+Configurations
+  enssp            enSSP-J: GA search + reduction (default settings)
+  enssp-noreduce   enSSP-J: GA search, no reduction
+  random           random search + the same reduction
+  random-noreduce  random search, no reduction
+  ssp              plain SSP: same exploration and state limit, no search, no reduction
+  evosuite         EvoSuite 1.2.0, DynaMOSA defaults, with its runtime library
+                   (use_separate_classloader=false so that PIT and JaCoCo see the classes)
 
-<dir> must contain: pitest-*.jar, pitest-command-line-*.jar (+ its dependencies:
-asm*, commons-text, commons-lang3, jopt-simple), junit-4.13.2.jar, hamcrest-core-1.3.jar,
-lib/jacocoagent.jar, lib/jacococli.jar and, for the EvoSuite baseline, evosuite-1.2.0.jar.
-Set JAVA8 to a Java 8 executable for EvoSuite (it does not run on newer JVMs).
+Usage
+  python3 experiments/run_experiments.py --tools experiments/tools \\
+      --subjects experiments/subjects.csv --configs enssp,random,... --seeds 1-30 \\
+      [--budget 30] [--bound 3] [--order-aware] [--jobs 2] [--out experiments/results/main]
+
+Environment
+  JAVA    java used to run enSSP-J and all measurements (default: java on PATH; the paper used 11)
+  JAVA8   java 8, for EvoSuite generation only (EvoSuite 1.2.0 generates tests on Java 8)
 """
-import argparse, csv, glob, json, os, shutil, subprocess, sys, time
+import argparse, concurrent.futures as cf, csv, glob, json, os, re, shutil, subprocess, sys, threading, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SUBJ = os.path.join(ROOT, "examples", "subjects")
-SUBJECTS = [
-    "sequences.BankAccount",
-    "sequences.Stack",
-    "sequences.BinTree",
-    "sequences.BST",
-    "rbt.TreeMap",
-    "org.apache.commons.collections4.queue.CircularFifoQueue",
-]
-FIELDS = ["subject", "config", "seed", "budget", "bound", "tests", "events", "genSeconds",
-          "targets", "targetsCovered", "partitions", "systemIds",
-          "testsFailing", "lineCovered", "lineTotal", "branchCovered", "branchTotal",
-          "mutants", "killed", "survived", "noCoverage", "timedOut", "mutationScore"]
+JAR = os.path.join(ROOT, "target", "enssp-j-1.2.0.jar")
+CONFIGS = ["enssp", "enssp-noreduce", "random", "random-noreduce", "ssp", "evosuite"]
+FIELDS = ["subject", "group", "config", "seed", "budget", "bound", "orderAware",
+          "genSeconds", "testsGenerated", "events", "targets", "targetsCoveredBySearch", "targetsCovered",
+          "systemIds", "probedStates", "stateLimitReached", "partitions", "evaluations", "timeouts", "workerExits",
+          "testsRun", "testsFailing", "lineCovered", "lineTotal", "branchCovered", "branchTotal",
+          "mutants", "killed", "survived", "noCoverage", "timedOut", "detected", "mutationScore", "killedOfCovered"]
+LOCK = threading.Lock()
 
 
 def sh(cmd, cwd=None, timeout=None, env=None):
-    p = subprocess.run(cmd, cwd=cwd, timeout=timeout, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    p = subprocess.run(cmd, cwd=cwd, timeout=timeout, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                       text=True, errors="replace")
     return p.returncode, p.stdout, p.stderr
+
+
+def java():
+    return os.environ.get("JAVA", "java")
+
+
+def javac():
+    j = java()
+    return j[:-4] + "javac" if j.endswith("java") else "javac"
 
 
 def jars(tools, pattern):
     return sorted(glob.glob(os.path.join(tools, pattern)))
 
 
-def generate_enssp(cls, config, seed, budget, work, bound=None):
-    mode = "enssp" if config.startswith("enssp") else config
-    cmd = ["java", "-jar", os.path.join(ROOT, "target", "enssp-j-1.0.0.jar"), "--class", cls,
-           "--cp", os.path.join(SUBJ, "classes"), "--out", os.path.join(work, "tests"),
-           "--mode", mode, "--budget", str(budget), "--seed", str(seed)]
-    if config == "enssp-noreduce":
+def seeds(spec):
+    out = []
+    for part in spec.split(","):
+        if "-" in part:
+            a, b = part.split("-")
+            out += list(range(int(a), int(b) + 1))
+        else:
+            out.append(int(part))
+    return out
+
+
+def gen_enssp(cls, config, seed, a, work):
+    mode = config.replace("-noreduce", "")
+    cmd = [java(), "-jar", JAR, "--class", cls, "--cp", os.path.join(SUBJ, "classes"),
+           "--out", os.path.join(work, "tests"), "--mode", mode, "--budget", str(a.budget), "--seed", str(seed),
+           "--bound", str(a.bound), "--java", java()]
+    if config.endswith("-noreduce"):
         cmd.append("--no-reduce")
-    if bound is not None:
-        cmd += ["--bound", str(bound)]
+    if a.order_aware:
+        cmd.append("--order-aware")
     t0 = time.time()
-    rc, out, err = sh(cmd, timeout=budget * 20 + 600)
+    rc, out, err = sh(cmd, timeout=a.budget * 10 + 600)
     dt = time.time() - t0
     if rc != 0:
-        raise RuntimeError("enSSP-J failed: " + err[-2000:])
-    rep = json.loads(out)
-    test_cls = cls + "_ESSP_Test"
-    return test_cls, dt, rep
+        raise RuntimeError("enSSP-J failed: " + (err or out)[-2000:])
+    return cls + "_ESSP_Test", dt, json.loads(out)
 
 
-def generate_evosuite(cls, seed, budget, work, tools):
-    java8 = os.environ.get("JAVA8", "java")
-    evo = jars(tools, "evosuite-*.jar")[0]
-    cmd = [java8, "-jar", evo, "-class", cls, "-projectCP", os.path.join(SUBJ, "classes"),
-           "-seed", str(seed), "-Dsearch_budget=%d" % budget, "-Dstopping_condition=MaxTime",
+def gen_evosuite(cls, seed, a, work):
+    java8 = os.environ.get("JAVA8")
+    if not java8:
+        raise RuntimeError("set JAVA8 to a Java 8 executable for EvoSuite")
+    jhome = os.path.dirname(os.path.dirname(os.path.realpath(java8)))
+    env = dict(os.environ, JAVA_HOME=jhome, PATH=os.path.join(jhome, "bin") + os.pathsep + os.environ.get("PATH", ""))
+    cmd = [java8, "-jar", jars(a.tools, "evosuite-1.2.0.jar")[0], "-class", cls,
+           "-projectCP", os.path.join(SUBJ, "classes"), "-seed", str(seed),
+           "-Dsearch_budget=%d" % a.budget, "-Dstopping_condition=MaxTime",
            "-Dtest_dir=" + os.path.join(work, "tests"), "-Dreport_dir=" + os.path.join(work, "evo-report"),
-           "-Dno_runtime_dependency=true", "-Dshow_progress=false", "-Dtest_scaffolding=false"]
-    env = dict(os.environ)
-    jhome = os.path.dirname(os.path.dirname(os.path.realpath(java8))) if os.path.isabs(java8) else None
-    if jhome:  # EvoSuite spawns client JVMs with the 'java' found on PATH
-        env["JAVA_HOME"] = jhome
-        env["PATH"] = os.path.join(jhome, "bin") + os.pathsep + env.get("PATH", "")
+           "-Duse_separate_classloader=false", "-Dshow_progress=false"]
     t0 = time.time()
-    rc, out, err = sh(cmd, cwd=work, timeout=budget * 10 + 900, env=env)
+    rc, out, err = sh(cmd, cwd=work, timeout=a.budget * 10 + 900, env=env)
     dt = time.time() - t0
-    files = glob.glob(os.path.join(work, "tests", "**", "*_ESTest.java"), recursive=True)
-    if not files:
+    if not glob.glob(os.path.join(work, "tests", "**", "*_ESTest.java"), recursive=True):
         raise RuntimeError("EvoSuite produced no tests: " + (out + err)[-2000:])
-    return cls + "_ESTest", dt, {}
+    n = sum(open(f, encoding="utf-8").read().count("@Test")
+            for f in glob.glob(os.path.join(work, "tests", "**", "*_ESTest.java"), recursive=True))
+    return cls + "_ESTest", dt, {"tests": n}
 
 
-def count_tests(src_dir):
-    n = 0
-    for f in glob.glob(os.path.join(src_dir, "**", "*.java"), recursive=True):
-        with open(f, encoding="utf-8") as fh:
-            n += fh.read().count("@Test")
-    return n
-
-
-def measure(cls, test_cls, work, tools, pit=True):
+def measure(cls, test_cls, work, a, evosuite):
+    tools = a.tools
     junit = [os.path.join(tools, "junit-4.13.2.jar"), os.path.join(tools, "hamcrest-core-1.3.jar")]
+    extra = jars(tools, "evosuite-standalone-runtime-1.2.0.jar") if evosuite else []
     classes = os.path.join(SUBJ, "classes")
     tc = os.path.join(work, "tc")
     os.makedirs(tc, exist_ok=True)
     srcs = glob.glob(os.path.join(work, "tests", "**", "*.java"), recursive=True)
-    extra = jars(tools, "evosuite-*.jar") if test_cls.endswith("_ESTest") else []
-    cp = os.pathsep.join([classes] + junit + extra)
-    rc, out, err = sh(["javac", "-nowarn", "-encoding", "UTF-8", "-cp", cp, "-d", tc] + srcs)
+    rc, out, err = sh([javac(), "-nowarn", "-encoding", "UTF-8", "-cp", os.pathsep.join([classes] + junit + extra),
+                       "-d", tc] + srcs)
     if rc != 0:
         raise RuntimeError("test compilation failed: " + err[-3000:])
     runcp = os.pathsep.join([classes, tc] + junit + extra)
 
-    # JUnit run under JaCoCo.
+    # One JUnit run under JaCoCo: coverage, tests run and failing tests.
     execf = os.path.join(work, "jacoco.exec")
     agent = os.path.join(tools, "lib", "jacocoagent.jar")
-    rc, out, err = sh(["java", "-javaagent:%s=destfile=%s,includes=%s:%s$*" % (agent, execf, cls, cls),
-                       "-cp", runcp, "org.junit.runner.JUnitCore", test_cls], timeout=900)
-    failing = 0
-    for line in out.splitlines():
-        if line.startswith("Tests run:") and "Failures:" in line:
-            failing = int(line.split("Failures:")[1].strip())
-    # The unit under test is the class and its nested classes (e.g. tree nodes, views, iterators).
+    rc, out, err = sh([java(), "-javaagent:%s=destfile=%s,includes=%s:%s$*" % (agent, execf, cls, cls),
+                       "-cp", runcp, "org.junit.runner.JUnitCore", test_cls], timeout=1800)
+    m = re.search(r"OK \((\d+) tests?\)", out)
+    if m:
+        run, failing = int(m.group(1)), 0
+    else:
+        m = re.search(r"Tests run: (\d+),\s+Failures: (\d+)", out)
+        if not m:
+            raise RuntimeError("could not read the JUnit result: " + (out + err)[-2000:])
+        run, failing = int(m.group(1)), int(m.group(2))
     base = os.path.join(classes, cls.replace(".", os.sep))
-    cls_files = [base + ".class"] + sorted(glob.glob(glob.escape(base) + "$*.class"))
-    csvf = os.path.join(work, "jacoco.csv")
     cf_args = []
-    for f in cls_files:
+    for f in [base + ".class"] + sorted(glob.glob(glob.escape(base) + "$*.class")):
         cf_args += ["--classfiles", f]
-    rc, out, err = sh(["java", "-jar", os.path.join(tools, "lib", "jacococli.jar"), "report", execf] + cf_args + ["--csv", csvf])
+    csvf = os.path.join(work, "jacoco.csv")
+    sh([java(), "-jar", os.path.join(tools, "lib", "jacococli.jar"), "report", execf] + cf_args + ["--csv", csvf])
     lc = lt = bc = bt = 0
     with open(csvf) as fh:
         for r in csv.DictReader(fh):
             lc += int(r["LINE_COVERED"]); lt += int(r["LINE_COVERED"]) + int(r["LINE_MISSED"])
             bc += int(r["BRANCH_COVERED"]); bt += int(r["BRANCH_COVERED"]) + int(r["BRANCH_MISSED"])
+    res = {"testsRun": run, "testsFailing": failing, "lineCovered": lc, "lineTotal": lt,
+           "branchCovered": bc, "branchTotal": bt}
+    if a.no_pit:
+        return res
 
-    cov = {"testsFailing": failing, "lineCovered": lc, "lineTotal": lt, "branchCovered": bc, "branchTotal": bt}
-    if not pit:
-        cov.update({"mutants": "", "killed": "", "survived": "", "noCoverage": "", "timedOut": "", "mutationScore": ""})
-        return cov
-
-    # PIT with default mutators; failing tests are excluded from its green suite by skipFailingTests.
-    pitcp = os.pathsep.join([j for j in jars(tools, "*.jar") if "evosuite" not in j and "jacoco" not in j])
+    # PIT, default mutators; tests failing on the unmodified class are left out of the analysis (skipFailingTests).
+    pitcp = [j for j in jars(tools, "*.jar") if "evosuite" not in j]
     rep = os.path.join(work, "pit")
-    rc, out, err = sh(["java", "-cp", os.pathsep.join([pitcp, classes, tc] + extra),
+    rc, out, err = sh([java(), "-cp", os.pathsep.join(pitcp + [classes, tc] + extra),
                        "org.pitest.mutationtest.commandline.MutationCoverageReport",
                        "--reportDir", rep, "--targetClasses", cls + "," + cls + "$*", "--targetTests", test_cls,
                        "--sourceDirs", os.path.join(SUBJ, "src"), "--outputFormats", "CSV",
-                       "--timestampedReports=false", "--skipFailingTests=true", "--threads", "1"], timeout=3600)
+                       "--timestampedReports=false", "--skipFailingTests=true", "--threads", "1"], timeout=7200)
     muts = os.path.join(rep, "mutations.csv")
     if not os.path.exists(muts):
         raise RuntimeError("PIT failed: " + (out + err)[-3000:])
@@ -152,71 +171,100 @@ def measure(cls, test_cls, work, tools, pit=True):
                 status[row[5]] = status.get(row[5], 0) + 1
     total = sum(status.values())
     detected = status.get("KILLED", 0) + status.get("TIMED_OUT", 0) + status.get("MEMORY_ERROR", 0)
-    return {"testsFailing": failing, "lineCovered": lc, "lineTotal": lt, "branchCovered": bc,
-            "branchTotal": bt, "mutants": total, "killed": status.get("KILLED", 0),
-            "survived": status.get("SURVIVED", 0), "noCoverage": status.get("NO_COVERAGE", 0),
-            "timedOut": status.get("TIMED_OUT", 0),
-            "mutationScore": round(100.0 * detected / total, 2) if total else 0.0}
+    reached = total - status.get("NO_COVERAGE", 0)
+    res.update({"mutants": total, "killed": status.get("KILLED", 0), "survived": status.get("SURVIVED", 0),
+                "noCoverage": status.get("NO_COVERAGE", 0), "timedOut": status.get("TIMED_OUT", 0),
+                "detected": detected,
+                "mutationScore": round(100.0 * detected / total, 3) if total else "",
+                "killedOfCovered": round(100.0 * detected / reached, 3) if reached else ""})
+    return res
+
+
+def one(job):
+    cls, group, config, seed, a = job
+    work = os.path.join(a.out, "work", cls, config, str(seed))
+    shutil.rmtree(work, ignore_errors=True)
+    os.makedirs(work)
+    try:
+        if config == "evosuite":
+            test_cls, dt, rep = gen_evosuite(cls, seed, a, work)
+        else:
+            test_cls, dt, rep = gen_enssp(cls, config, seed, a, work)
+        m = measure(cls, test_cls, work, a, config == "evosuite")
+    except Exception as e:  # recorded, never silently dropped
+        with LOCK:
+            with open(os.path.join(a.out, "failures.log"), "a") as lf:
+                lf.write("%s %s %s %s\n" % (cls, config, seed, str(e).replace("\n", " ")[:3000]))
+        print("FAILED", cls, config, seed, str(e)[:300], file=sys.stderr, flush=True)
+        return None
+    finally:
+        if not a.keep:
+            for d in ("tc", "pit", "evo-report"):
+                shutil.rmtree(os.path.join(work, d), ignore_errors=True)
+    row = {"subject": cls, "group": group, "config": config, "seed": seed, "budget": a.budget,
+           "bound": "" if config == "evosuite" else a.bound,
+           "orderAware": "" if config == "evosuite" else a.order_aware,
+           "genSeconds": round(dt, 2), "testsGenerated": rep.get("tests", "")}
+    for k in ["targets", "targetsCoveredBySearch", "targetsCovered", "systemIds", "probedStates",
+              "stateLimitReached", "partitions", "evaluations", "timeouts", "workerExits"]:
+        row[k] = rep.get(k, "")
+    row["events"] = rep.get("eventsInSuite", "")
+    row.update(m)
+    return row
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--tools", required=True)
-    ap.add_argument("--seeds", type=int, default=10)
+    ap.add_argument("--subjects", default=os.path.join(ROOT, "experiments", "subjects.csv"))
+    ap.add_argument("--only", default="", help="comma-separated subset of subject classes")
+    ap.add_argument("--group", default="", help="dev or heldout: only subjects of that group")
+    ap.add_argument("--configs", default=",".join(CONFIGS))
+    ap.add_argument("--seeds", default="1-30")
     ap.add_argument("--budget", type=int, default=30)
-    ap.add_argument("--configs", default="enssp,enssp-noreduce,random,ssp")
-    ap.add_argument("--subjects", default=",".join(SUBJECTS))
-    ap.add_argument("--out", default=os.path.join(ROOT, "experiments", "results"))
-    ap.add_argument("--keep", action="store_true", help="keep generated suites and reports")
-    ap.add_argument("--bound", type=int, default=None, help="enSSP-J abstraction bound (default: tool default)")
+    ap.add_argument("--bound", type=int, default=3)
+    ap.add_argument("--order-aware", action="store_true")
     ap.add_argument("--no-pit", action="store_true", help="coverage only")
+    ap.add_argument("--jobs", type=int, default=1)
+    ap.add_argument("--out", default=os.path.join(ROOT, "experiments", "results", "main"))
+    ap.add_argument("--keep", action="store_true", help="keep compiled tests and PIT reports")
     a = ap.parse_args()
+    a.tools = os.path.abspath(a.tools)
+    a.out = os.path.abspath(a.out)
     os.makedirs(a.out, exist_ok=True)
+    subjects = []
+    with open(a.subjects) as fh:
+        for r in csv.DictReader(fh):
+            if a.only and r["class"] not in a.only.split(","):
+                continue
+            if a.group and r["group"] != a.group:
+                continue
+            subjects.append((r["class"], r["group"]))
     runs = os.path.join(a.out, "runs.csv")
     done = set()
     if os.path.exists(runs):
         with open(runs) as fh:
             for r in csv.DictReader(fh):
                 done.add((r["subject"], r["config"], r["seed"]))
+    jobs = [(c, g, k, s, a) for c, g in subjects for k in a.configs.split(",") for s in seeds(a.seeds)
+            if (c, k, str(s)) not in done]
+    print("%d runs to do" % len(jobs), flush=True)
     new = not os.path.exists(runs)
     with open(runs, "a", newline="") as fh:
         w = csv.DictWriter(fh, fieldnames=FIELDS)
         if new:
             w.writeheader()
-        for cls in a.subjects.split(","):
-            for config in a.configs.split(","):
-                for seed in range(1, a.seeds + 1):
-                    if (cls, config, str(seed)) in done:
-                        continue
-                    work = os.path.join(a.out, "work", cls, config, str(seed))
-                    shutil.rmtree(work, ignore_errors=True)
-                    os.makedirs(work)
-                    try:
-                        if config == "evosuite":
-                            test_cls, dt, rep = generate_evosuite(cls, seed, a.budget, work, a.tools)
-                        else:
-                            test_cls, dt, rep = generate_enssp(cls, config, seed, a.budget, work, a.bound)
-                        m = measure(cls, test_cls, work, a.tools, pit=not a.no_pit)
-                    except Exception as e:  # recorded, never silently dropped
-                        print("FAILED", cls, config, seed, str(e)[:400], file=sys.stderr, flush=True)
-                        with open(os.path.join(a.out, "failures.log"), "a") as lf:
-                            lf.write("%s %s %s %s\n" % (cls, config, seed, str(e).replace("\n", " ")[:2000]))
-                        continue
-                    row = {"subject": cls, "config": config, "seed": seed, "budget": a.budget,
-                           "bound": a.bound if a.bound is not None and config != "evosuite" else "",
-                           "tests": rep.get("tests", count_tests(os.path.join(work, "tests"))),
-                           "events": rep.get("eventsInSuite", ""), "genSeconds": round(dt, 2),
-                           "targets": rep.get("targets", ""), "targetsCovered": rep.get("targetsCovered", ""),
-                           "partitions": rep.get("partitions", ""), "systemIds": rep.get("systemIds", "")}
-                    row.update(m)
+        with cf.ThreadPoolExecutor(max_workers=a.jobs) as ex:
+            for row in ex.map(one, jobs):
+                if row is None:
+                    continue
+                with LOCK:
                     w.writerow(row)
                     fh.flush()
-                    print(cls, config, seed, "bound=%s" % a.bound, "MS=%s%% line=%d/%d branch=%d/%d tests=%s" % (
-                        m["mutationScore"], m["lineCovered"], m["lineTotal"], m["branchCovered"],
-                        m["branchTotal"], row["tests"]), flush=True)
-                    if not a.keep:
-                        for d in ("tc", "pit"):
-                            shutil.rmtree(os.path.join(work, d), ignore_errors=True)
+                print(row["subject"].split(".")[-1], row["config"], row["seed"],
+                      "MS=%s line=%s/%s tests=%s gen=%ss" % (row.get("mutationScore"), row["lineCovered"],
+                                                            row["lineTotal"], row["testsRun"], row["genSeconds"]),
+                      flush=True)
 
 
 if __name__ == "__main__":
