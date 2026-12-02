@@ -189,7 +189,8 @@ def measure(cls, test_cls, work, a, evosuite):
                        "--reportDir", rep, "--targetClasses", ",".join(c + "," + c + "$*" for c in tgt), "--targetTests", test_cls,
                        "--sourceDirs", os.path.join(SUBJ, "src"), "--outputFormats", "CSV",
                        "--timestampedReports=false", "--skipFailingTests=true", "--threads", "1",
-                       "--timeoutConst", str(a.pit_timeout_const)], timeout=7200)
+                       "--timeoutConst", str(a.pit_timeout_const)]
+                      + (["--jvmArgs=" + a.pit_jvm_args] if a.pit_jvm_args else []), timeout=7200)
     muts = os.path.join(rep, "mutations.csv")
     if not os.path.exists(muts):
         raise RuntimeError("PIT failed: " + (out + err)[-3000:])
@@ -246,7 +247,11 @@ def remeasure(a, runs):
     """Re-measures existing runs on their kept generated suites; generation fields are kept."""
     rows = list(csv.DictReader(open(runs)))
     keep = []
-    if a.remeasure_failing:  # only runs with tests failing on the original class
+    if a.remeasure_only:  # e.g. rbt.TreeMap:evosuite:13
+        sel = set(tuple(x.split(":")) for x in a.remeasure_only.split(","))
+        keep = [r for r in rows if (r["subject"], r["config"], r["seed"]) not in sel]
+        rows = [r for r in rows if r not in keep]
+    elif a.remeasure_failing:  # only runs with tests failing on the original class
         keep = [r for r in rows if not (r["testsFailing"] and int(r["testsFailing"]) > 0)]
         rows = [r for r in rows if r not in keep]
 
@@ -275,7 +280,8 @@ def remeasure(a, runs):
         w.writeheader()
         for r in out:
             w.writerow({k: r.get(k, "") for k in FIELDS})
-    os.replace(runs, runs + (".before-remeasure-failing" if a.remeasure_failing else ".before-remeasure"))
+    os.replace(runs, runs + (".before-remeasure-only" if a.remeasure_only else
+                             ".before-remeasure-failing" if a.remeasure_failing else ".before-remeasure"))
     os.replace(tmp, runs)
 
 
@@ -300,8 +306,10 @@ def main():
                     help="re-run the measurements (JUnit, JaCoCo, PIT) on the kept suites of the runs already in runs.csv")
     ap.add_argument("--remeasure-failing", action="store_true",
                     help="like --remeasure, but only for runs whose suites had tests failing on the original class")
+    ap.add_argument("--remeasure-only", default="", help="subject:config:seed,... to re-measure")
+    ap.add_argument("--pit-jvm-args", default="", help="JVM arguments for PIT's minion, e.g. -Xss16m")
     a = ap.parse_args()
-    a.remeasure = a.remeasure or a.remeasure_failing
+    a.remeasure = a.remeasure or a.remeasure_failing or bool(a.remeasure_only)
     a.tools = os.path.abspath(a.tools)
     a.out = os.path.abspath(a.out)
     os.makedirs(a.out, exist_ok=True)
