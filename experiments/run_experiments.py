@@ -137,6 +137,28 @@ def measure(cls, test_cls, work, a, evosuite):
         if not m:
             raise RuntimeError("could not read the JUnit result: " + (out + err)[-2000:])
         run, failing = int(m.group(1)), int(m.group(2))
+    if failing:
+        # Tests that fail on the unmodified class are not regression tests: disable them (@Ignore) and measure
+        # the rest. PIT's skipFailingTests is not enough on its own: a test dying with StackOverflowError during
+        # PIT's coverage phase makes every mutant NO_COVERAGE. testsFailing keeps the number disabled.
+        names = set(re.findall(r"^\d+\) (\w+)\(", out, re.M))
+        if names:
+            for f in srcs:
+                text = open(f, encoding="utf-8").read()
+                for nm in names:
+                    text = re.sub(r"(\n(\s*)(?:@Test[^\n]*\n\s*)?public void %s\s*\()" % re.escape(nm),
+                                  lambda mm: "\n" + mm.group(2) + "@org.junit.Ignore" + mm.group(1), text, count=1)
+                open(f, "w", encoding="utf-8").write(text)
+            shutil.rmtree(tc, ignore_errors=True)
+            os.makedirs(tc)
+            rc, o2, e2 = sh([javac(), "-nowarn", "-encoding", "UTF-8", "-cp",
+                             os.pathsep.join([classes] + junit + extra), "-d", tc] + srcs)
+            if rc != 0:
+                raise RuntimeError("test compilation failed after disabling failing tests: " + e2[-3000:])
+            if os.path.exists(execf):
+                os.remove(execf)
+            sh([java(), "-javaagent:%s=destfile=%s,includes=%s:%s$*" % (agent, execf, cls, cls),
+                "-cp", runcp, "org.junit.runner.JUnitCore", test_cls], timeout=1800)
     base = os.path.join(classes, cls.replace(".", os.sep))
     cf_args = []
     for f in [base + ".class"] + sorted(glob.glob(glob.escape(base) + "$*.class")):
@@ -160,7 +182,8 @@ def measure(cls, test_cls, work, a, evosuite):
                        "org.pitest.mutationtest.commandline.MutationCoverageReport",
                        "--reportDir", rep, "--targetClasses", cls + "," + cls + "$*", "--targetTests", test_cls,
                        "--sourceDirs", os.path.join(SUBJ, "src"), "--outputFormats", "CSV",
-                       "--timestampedReports=false", "--skipFailingTests=true", "--threads", "1"], timeout=7200)
+                       "--timestampedReports=false", "--skipFailingTests=true", "--threads", "1",
+                       "--timeoutConst", str(a.pit_timeout_const)], timeout=7200)
     muts = os.path.join(rep, "mutations.csv")
     if not os.path.exists(muts):
         raise RuntimeError("PIT failed: " + (out + err)[-3000:])
@@ -213,6 +236,43 @@ def one(job):
     return row
 
 
+def remeasure(a, runs):
+    """Re-measures existing runs on their kept generated suites; generation fields are kept."""
+    rows = list(csv.DictReader(open(runs)))
+    keep = []
+    if a.remeasure_failing:  # only runs with tests failing on the original class
+        keep = [r for r in rows if not (r["testsFailing"] and int(r["testsFailing"]) > 0)]
+        rows = [r for r in rows if r not in keep]
+
+    def redo(r):
+        work = os.path.join(a.out, "work", r["subject"], r["config"], r["seed"])
+        evo = r["config"] == "evosuite"
+        test_cls = r["subject"] + ("_ESTest" if evo else "_ESSP_Test")
+        try:
+            shutil.rmtree(os.path.join(work, "tc"), ignore_errors=True)
+            m = measure(r["subject"], test_cls, work, a, evo)
+        except Exception as e:
+            print("REMEASURE FAILED", r["subject"], r["config"], r["seed"], str(e)[:300], file=sys.stderr, flush=True)
+            return None
+        finally:
+            for d in ("tc", "pit"):
+                shutil.rmtree(os.path.join(work, d), ignore_errors=True)
+        r.update({k: m.get(k, "") for k in m})
+        print("remeasured", r["subject"].split(".")[-1], r["config"], r["seed"], "MS=%s" % r["mutationScore"], flush=True)
+        return r
+
+    with cf.ThreadPoolExecutor(max_workers=a.jobs) as ex:
+        out = keep + [r for r in ex.map(redo, rows) if r is not None]
+    tmp = runs + ".remeasured"
+    with open(tmp, "w", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=FIELDS)
+        w.writeheader()
+        for r in out:
+            w.writerow({k: r.get(k, "") for k in FIELDS})
+    os.replace(runs, runs + (".before-remeasure-failing" if a.remeasure_failing else ".before-remeasure"))
+    os.replace(tmp, runs)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--tools", required=True)
@@ -228,7 +288,14 @@ def main():
     ap.add_argument("--jobs", type=int, default=1)
     ap.add_argument("--out", default=os.path.join(ROOT, "experiments", "results", "main"))
     ap.add_argument("--keep", action="store_true", help="keep compiled tests and PIT reports")
+    ap.add_argument("--pit-timeout-const", type=int, default=1000,
+                    help="PIT timeoutConst in ms (a mutant times out after 1.25 x normal time + this); default 1000")
+    ap.add_argument("--remeasure", action="store_true",
+                    help="re-run the measurements (JUnit, JaCoCo, PIT) on the kept suites of the runs already in runs.csv")
+    ap.add_argument("--remeasure-failing", action="store_true",
+                    help="like --remeasure, but only for runs whose suites had tests failing on the original class")
     a = ap.parse_args()
+    a.remeasure = a.remeasure or a.remeasure_failing
     a.tools = os.path.abspath(a.tools)
     a.out = os.path.abspath(a.out)
     os.makedirs(a.out, exist_ok=True)
@@ -241,6 +308,9 @@ def main():
                 continue
             subjects.append((r["class"], r["group"]))
     runs = os.path.join(a.out, "runs.csv")
+    if a.remeasure:
+        remeasure(a, runs)
+        return
     done = set()
     if os.path.exists(runs):
         with open(runs) as fh:
