@@ -18,12 +18,25 @@ public final class LocalEvent {
     private final Object[] args;
     private final String signature;
     private final String key;
+    private final Class<?>[] literalTypes;
 
     public LocalEvent(Executable exec, Object[] args) {
+        this(exec, args, exec.getParameterTypes());
+    }
+
+    /** {@code literalTypes}: parameter types used to write the arguments as Java literals (see argsText). */
+    public LocalEvent(Executable exec, Object[] args, Class<?>[] literalTypes) {
+        this.literalTypes = literalTypes.clone();
         this.exec = exec;
         this.args = args.clone();
         this.signature = signatureOf(exec);
         this.key = signature + Arrays.deepToString(args);
+        // A public method inherited from a non-public class (e.g. PatriciaTrie.put, declared in the
+        // package-private AbstractPatriciaTrie) is callable from Java source but not through reflection
+        // unless made accessible; without this every call would end in IllegalAccessException.
+        if (!java.lang.reflect.Modifier.isPublic(exec.getDeclaringClass().getModifiers())) {
+            try { exec.setAccessible(true); } catch (RuntimeException ignored) { /* module boundary */ }
+        }
     }
 
     static String signatureOf(Executable e) {
@@ -82,7 +95,7 @@ public final class LocalEvent {
     /** Java source of the argument list, without parentheses. */
     public String argsText() {
         StringBuilder b = new StringBuilder();
-        Class<?>[] p = exec.getParameterTypes();
+        Class<?>[] p = literalTypes;
         for (int i = 0; i < args.length; i++) {
             if (i > 0) b.append(", ");
             b.append(ArgumentPool.literal(args[i], p[i]));

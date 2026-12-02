@@ -61,4 +61,17 @@ public class ObjectArgsTest {
         LocalAlphabet on = LocalAlphabet.build(BoundedStack.class, pool, 12, 5, new Random(4));
         assertEquals(off.events.toString(), on.events.toString());
     }
+
+    @Test
+    public void inheritsAccessProgramsFromANonPublicGenericSuperclass() {
+        LocalAlphabet a = LocalAlphabet.build(enssp.fixtures.Keyed.class, ArgumentPool.defaults(), 12, new Random(1));
+        java.util.Set<String> sigs = new java.util.TreeSet<>();
+        for (LocalEvent e : a.events) sigs.add(e.signature());
+        assertTrue(sigs.toString(), sigs.contains("put(Object,Object)") && sigs.contains("size()"));
+        for (LocalEvent e : a.events) {
+            if (e.signature().startsWith("put")) {
+                assertTrue("K resolved to String: " + e.argsText(), e.argsText().startsWith("\""));
+            }
+        }
+    }
 }

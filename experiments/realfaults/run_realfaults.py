@@ -17,7 +17,7 @@ reduction), evosuite (EvoSuite 1.2.0 with its runtime, as in run_experiments.py)
 Usage: run_realfaults.py --builds <prepare.py --out> --tools <tools> --bugs 1,2,... --seeds 1-10 --out <dir>
 Environment: JAVA (java 11 for enSSP-J and test runs), JAVA8 (EvoSuite generation).
 """
-import argparse, csv, glob, json, os, re, shutil, subprocess, sys, time
+import argparse, concurrent.futures as cf, threading, csv, glob, json, os, re, shutil, subprocess, sys, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 JAR = os.path.join(ROOT, "target", "enssp-j-1.2.0.jar")
@@ -125,6 +125,7 @@ def main():
     ap.add_argument("--budget", type=int, default=30)
     ap.add_argument("--out", required=True)
     ap.add_argument("--keep", action="store_true")
+    ap.add_argument("--jobs", type=int, default=1)
     a = ap.parse_args()
     for k in ("builds", "tools", "out"):
         setattr(a, k, os.path.abspath(getattr(a, k)))
@@ -138,26 +139,33 @@ def main():
         w = csv.DictWriter(fh, fieldnames=FIELDS)
         if new:
             w.writeheader()
+        jobs = []
         for bug in a.bugs.split(","):
             info = dict(l.strip().split("=", 1) for l in open(os.path.join(a.builds, bug, "info.txt")) if "=" in l)
             cls = info["modified"].split(",")[0]
             cls = CONCRETE.get(cls, cls)
-            for config in a.configs.split(","):
-                for seed in seeds(a.seeds):
-                    if (bug, config, str(seed)) in done:
-                        continue
-                    try:
-                        row = run(bug, cls, config, seed, a)
-                    except Exception as e:
-                        with open(os.path.join(a.out, "failures.log"), "a") as lf:
-                            lf.write("%s %s %s %s\n" % (bug, config, seed, str(e).replace("\n", " ")[:2000]))
-                        print("FAILED", bug, config, seed, str(e)[:200], flush=True)
-                        continue
-                    w.writerow(row)
-                    fh.flush()
-                    print(bug, cls.split(".")[-1], config, seed, "detected=%d kept=%d gen=%ss" % (
-                        row["detected"], row["testsKept"], row["genSeconds"]), flush=True)
+            jobs += [(bug, cls, config, seed) for config in a.configs.split(",") for seed in seeds(a.seeds)
+                     if (bug, config, str(seed)) not in done]
+        lock = threading.Lock()
 
+        def one(job):
+            bug, cls, config, seed = job
+            try:
+                row = run(bug, cls, config, seed, a)
+            except Exception as e:
+                with lock:
+                    with open(os.path.join(a.out, "failures.log"), "a") as lf:
+                        lf.write("%s %s %s %s\n" % (bug, config, seed, str(e).replace("\n", " ")[:2000]))
+                print("FAILED", bug, config, seed, str(e)[:200], flush=True)
+                return
+            with lock:
+                w.writerow(row)
+                fh.flush()
+            print(bug, cls.split(".")[-1], config, seed, "detected=%d kept=%d gen=%ss" % (
+                row["detected"], row["testsKept"], row["genSeconds"]), flush=True)
+
+        with cf.ThreadPoolExecutor(max_workers=a.jobs) as ex:
+            list(ex.map(one, jobs))
 
 if __name__ == "__main__":
     main()

@@ -56,8 +56,8 @@ public final class LocalAlphabet {
         ctors.sort(Comparator.comparing(Constructor::toGenericString));
         List<LocalEvent> ctorEvents = new ArrayList<>();
         for (Constructor<?> c : ctors) {
-            if (!supported(c, pool)) continue;
-            for (LocalEvent e : instantiate(c, pool, maxArgCombos, rng)) {
+            if (!supported(cut, c, pool)) continue;
+            for (LocalEvent e : instantiate(cut, c, pool, maxArgCombos, rng)) {
                 try { e.invoke(null); ctorEvents.add(e); } catch (Throwable ignored) { /* rejects these arguments */ }
             }
         }
@@ -67,15 +67,16 @@ public final class LocalAlphabet {
 
         List<Method> methods = new ArrayList<>();
         for (Method m : cut.getMethods()) {
-            if (Modifier.isStatic(m.getModifiers()) || m.isBridge() || m.isSynthetic()) continue;
+            if (Modifier.isStatic(m.getModifiers())) continue;
+            if ((m.isBridge() || m.isSynthetic()) && !visibilityBridge(cut, m)) continue;
             if (m.getDeclaringClass() == Object.class || EXCLUDED.contains(m.getName())) continue;
-            if (!supported(m, pool) || m.getParameterCount() > maxParams) continue;
+            if (!supported(cut, m, pool) || m.getParameterCount() > maxParams) continue;
             methods.add(m);
         }
         methods.sort(Comparator.comparing(Method::toGenericString));
 
         List<LocalEvent> events = new ArrayList<>();
-        for (Method m : methods) events.addAll(instantiate(m, pool, maxArgCombos, rng));
+        for (Method m : methods) events.addAll(instantiate(cut, m, pool, maxArgCombos, rng));
         if (events.isEmpty()) {
             throw new IllegalArgumentException(cut.getName() + " has no public instance method with supported parameter types");
         }
@@ -84,23 +85,83 @@ public final class LocalAlphabet {
         return new LocalAlphabet(ctorEvents, events, observers, methods.size());
     }
 
-    private static boolean supported(Executable e, ArgumentPool pool) {
-        Class<?>[] p = e.getParameterTypes();
-        java.lang.reflect.Type[] g = genericTypes(e);
+    /**
+     * javac adds a public bridge to a public class for each public method it inherits from a non-public
+     * superclass (e.g. PatriciaTrie.put, declared in the package-private AbstractPatriciaTrie). Such a bridge
+     * is the class's own access program and is kept; generic and covariant-return bridges are not.
+     */
+    static boolean visibilityBridge(Class<?> cut, Method m) {
+        if (!m.isBridge() || m.getDeclaringClass() != cut) return false;
+        for (Class<?> c = cut.getSuperclass(); c != null; c = c.getSuperclass()) {
+            if (Modifier.isPublic(c.getModifiers())) continue;
+            try {
+                Method s = c.getDeclaredMethod(m.getName(), m.getParameterTypes());
+                if (Modifier.isPublic(s.getModifiers()) && !s.isBridge()) return true;
+            } catch (NoSuchMethodException ignored) { /* not declared here */ }
+        }
+        return false;
+    }
+
+    private static boolean supported(Class<?> cut, Executable e, ArgumentPool pool) {
+        Class<?>[] p = parameterTypes(cut, e);
+        java.lang.reflect.Type[] g = genericTypes(cut, e);
         for (int i = 0; i < p.length; i++) if (!pool.supports(p[i], g[i])) return false;
         return true;
     }
 
-    /** Generic parameter types aligned with getParameterTypes() (falls back to the erased types). */
-    private static java.lang.reflect.Type[] genericTypes(Executable e) {
-        java.lang.reflect.Type[] g = e.getGenericParameterTypes();
-        return g.length == e.getParameterCount() ? g : e.getParameterTypes();
+    /**
+     * Generic parameter types aligned with getParameterTypes(). For a visibility bridge they are taken from the
+     * bridged method; a type variable bound by the class under test's superclass chain to a concrete class (for
+     * PatriciaTrie, K = String in AbstractPatriciaTrie&lt;String, V&gt;) is replaced by that class.
+     */
+    static java.lang.reflect.Type[] genericTypes(Class<?> cut, Executable e) {
+        Executable src = e;
+        if (e instanceof Method && visibilityBridge(cut, (Method) e)) {
+            for (Class<?> c = cut.getSuperclass(); c != null && src == e; c = c.getSuperclass()) {
+                try { src = c.getDeclaredMethod(e.getName(), e.getParameterTypes()); } catch (NoSuchMethodException ignored) { }
+            }
+        }
+        java.lang.reflect.Type[] g = src.getGenericParameterTypes();
+        if (g.length != e.getParameterCount()) return e.getParameterTypes();
+        java.lang.reflect.Type[] out = g.clone();
+        for (int i = 0; i < out.length; i++) {
+            if (out[i] instanceof java.lang.reflect.TypeVariable) {
+                java.lang.reflect.Type r = resolve(cut, (java.lang.reflect.TypeVariable<?>) out[i]);
+                if (r instanceof Class) out[i] = r;
+            }
+        }
+        return out;
+    }
+
+    /** Parameter classes; a type variable resolved to a concrete class (see genericTypes) replaces its erasure. */
+    static Class<?>[] parameterTypes(Class<?> cut, Executable e) {
+        Class<?>[] p = e.getParameterTypes().clone();
+        java.lang.reflect.Type[] g = genericTypes(cut, e);
+        for (int i = 0; i < p.length; i++) {
+            if (g[i] instanceof Class && p[i].isAssignableFrom((Class<?>) g[i])) p[i] = (Class<?>) g[i];
+        }
+        return p;
+    }
+
+    /** Resolves a type variable of a superclass through the generic superclass chain of {@code cut}. */
+    private static java.lang.reflect.Type resolve(Class<?> cut, java.lang.reflect.TypeVariable<?> v) {
+        java.util.Map<java.lang.reflect.TypeVariable<?>, java.lang.reflect.Type> map = new java.util.HashMap<>();
+        for (Class<?> c = cut; c != null && c.getSuperclass() != null; c = c.getSuperclass()) {
+            java.lang.reflect.Type gs = c.getGenericSuperclass();
+            if (!(gs instanceof java.lang.reflect.ParameterizedType)) continue;
+            java.lang.reflect.Type[] args = ((java.lang.reflect.ParameterizedType) gs).getActualTypeArguments();
+            java.lang.reflect.TypeVariable<?>[] vars = c.getSuperclass().getTypeParameters();
+            for (int i = 0; i < vars.length && i < args.length; i++) map.put(vars[i], args[i]);
+        }
+        java.lang.reflect.Type t = v;
+        for (int guard = 0; t instanceof java.lang.reflect.TypeVariable && map.containsKey(t) && guard < 32; guard++) t = map.get(t);
+        return t;
     }
 
     /** All argument combinations, or a seeded random sample of {@code max} of them. */
-    private static List<LocalEvent> instantiate(Executable e, ArgumentPool pool, int max, Random rng) {
-        Class<?>[] p = e.getParameterTypes();
-        java.lang.reflect.Type[] g = genericTypes(e);
+    private static List<LocalEvent> instantiate(Class<?> cut, Executable e, ArgumentPool pool, int max, Random rng) {
+        Class<?>[] p = parameterTypes(cut, e);
+        java.lang.reflect.Type[] g = genericTypes(cut, e);
         List<List<Object>> domains = new ArrayList<>();
         long total = 1;
         for (int k = 0; k < p.length; k++) {
@@ -114,7 +175,7 @@ public final class LocalAlphabet {
             for (long n = 0; n < total; n++) {
                 Object[] args = new Object[p.length];
                 for (int i = 0; i < p.length; i++) args[i] = domains.get(i).get(idx[i]);
-                out.add(new LocalEvent(e, args));
+                out.add(new LocalEvent(e, args, p));
                 for (int i = p.length - 1; i >= 0; i--) {
                     if (++idx[i] < domains.get(i).size()) break;
                     idx[i] = 0;
@@ -126,7 +187,7 @@ public final class LocalAlphabet {
             while (out.size() < max && attempts++ < max * 20) {
                 Object[] args = new Object[p.length];
                 for (int i = 0; i < p.length; i++) args[i] = domains.get(i).get(rng.nextInt(domains.get(i).size()));
-                if (seen.add(Arrays.deepToString(args))) out.add(new LocalEvent(e, args));
+                if (seen.add(Arrays.deepToString(args))) out.add(new LocalEvent(e, args, p));
             }
         }
         return out;

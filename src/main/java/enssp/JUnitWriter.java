@@ -86,8 +86,10 @@ public final class JUnitWriter {
                      .append(ind).append("    boolean raised = false;\n")
                      .append(ind).append("    try {\n")
                      .append(ind).append("        ").append(call).append(";\n")
-                     .append(ind).append("    } catch (").append(arg).append(" expected) {\n")
-                     .append(ind).append("        raised = true;\n")
+                     // Throwable, then instanceof: a catch of a checked exception that the method does not
+                     // declare would not compile.
+                     .append(ind).append("    } catch (Throwable expected) {\n")
+                     .append(ind).append("        raised = expected instanceof ").append(arg).append(";\n")
                      .append(ind).append("    }\n")
                      .append(ind).append("    assertTrue(\"Expected ").append(arg).append("\", raised);\n")
                      .append(ind).append("}\n");
