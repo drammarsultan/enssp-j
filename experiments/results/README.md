@@ -10,6 +10,7 @@ summary can be regenerated with
 | `main/` | 15 classes x 6 configurations (enSSP-J, enSSP-J without reduction, random search with and without reduction: 30 seeds, or 10 for the two no-reduction ablations; plain SSP: 3 seeds, deterministic; EvoSuite 1.2.0: 30 seeds) | `run_experiments.py --seeds ...` |
 | `bound2/`, `bound5/` | enSSP-J with abstraction bound 2 and 5 (bound 3 is in `main/`), 10 seeds | `run_experiments.py --configs enssp --bound 2|5 --seeds 1-10` |
 | `order/` | order-aware abstraction on LRUMap, ListOrderedMap and DualLinkedHashBidiMap, 30 seeds | `run_experiments.py --configs enssp,random --order-aware` |
+| `budget120/` | enSSP-J with a 120 s budget on Flat3Map and LRUMap (the two classes where it used the whole 30 s), 10 seeds | `run_experiments.py --configs enssp --budget 120 --only ...` |
 | `realfaults/` | 16 Defects4J Commons Collections faults, 4 configurations, 10 seeds | `realfaults/run_realfaults.py` |
 | `summary/` | tables (Markdown and CSV), `stats.json` (Mann-Whitney U with Holm correction, Vargha-Delaney A12 with bootstrap 95% CI), `fig_mutation.png` | `summarize.py` |
 
