@@ -25,19 +25,19 @@ Medians over runs. * = difference from enSSP-J significant (Mann-Whitney U, Holm
 | Flat3Map | Random + reduction | 30 | 298 | 8.5 | 35.5 | 30.4 | 94 | 30.6 (0.1) | 88.7 | 0 | 0.54 [0.43, 0.64] |
 | Flat3Map | Random, no reduction | 10 | 463 | 6.7 | 35.5 | 30.4 | 94 | 30.6 (0.0) | 88.7 | 0 | 0.42 [0.33, 0.48] |
 | Flat3Map | Plain SSP | 3 | 657 | 2.0 | 23.3 | 20.4 | 62 | 20.2 (0.0) | 87.3 | 0 | 1.00 [1.00, 1.00]* |
-| Flat3Map | EvoSuite | 30 | 120 | 83.6 | 77.2 | 66.5 | 212 | 69.1 (6.4) | 90.2 | 0 | 0.00 [0.00, 0.00]* |
+| Flat3Map | EvoSuite | 30 | 120 | 83.6 | 77.2 | 66.5 | 212 | 69.1 (6.4) | 90.2 | 3 | 0.00 [0.00, 0.00]* |
 | LRUMap | enSSP-J | 30 | 190 | 30.7 | 72.1 | 65.0 | 34 | 69.4 (8.2) | 91.2 | 0 |  |
 | LRUMap | enSSP-J, no reduction | 10 | 288 | 30.5 | 72.1 | 65.0 | 34 | 70.4 (2.0) | 92.0 | 0 | 0.38 [0.23, 0.54] |
 | LRUMap | Random + reduction | 30 | 193 | 27.8 | 70.2 | 60.0 | 34 | 69.4 (8.2) | 91.5 | 0 | 0.60 [0.46, 0.73] |
 | LRUMap | Random, no reduction | 10 | 292 | 24.0 | 72.1 | 65.0 | 34 | 70.4 (3.1) | 92.0 | 0 | 0.42 [0.25, 0.61] |
 | LRUMap | Plain SSP | 3 | 401 | 2.8 | 41.3 | 32.5 | 21 | 42.9 (0.0) | 95.5 | 0 | 1.00 [1.00, 1.00]* |
-| LRUMap | EvoSuite | 30 | 36 | 54.4 | 73.1 | 56.2 | 25 | 51.0 (14.8) | 70.7 | 0 | 0.98 [0.94, 1.00]* |
+| LRUMap | EvoSuite | 30 | 36 | 54.4 | 73.1 | 56.2 | 25 | 51.0 (14.8) | 70.7 | 7 | 0.98 [0.94, 1.00]* |
 | TreeList | enSSP-J | 30 | 21 | 2.0 | 59.7 | 59.0 | 135 | 45.9 (1.9) | 71.7 | 0 |  |
 | TreeList | enSSP-J, no reduction | 10 | 41 | 2.1 | 59.5 | 59.0 | 142 | 48.1 (3.1) | 74.2 | 0 | 0.24 [0.08, 0.45]* |
 | TreeList | Random + reduction | 30 | 20 | 1.6 | 59.8 | 58.8 | 137 | 46.6 (2.4) | 71.8 | 0 | 0.46 [0.31, 0.61] |
 | TreeList | Random, no reduction | 10 | 40 | 1.5 | 61.5 | 61.2 | 142 | 48.1 (2.9) | 73.1 | 0 | 0.13 [0.04, 0.26]* |
 | TreeList | Plain SSP | 3 | 76 | 1.0 | 49.9 | 45.7 | 86 | 29.3 (0.0) | 54.4 | 0 | 1.00 [1.00, 1.00]* |
-| TreeList | EvoSuite | 30 | 60 | 72.4 | 95.2 | 93.1 | 187 | 63.6 (6.5) | 64.5 | 0 | 0.00 [0.00, 0.00]* |
+| TreeList | EvoSuite | 30 | 60 | 72.4 | 95.2 | 93.1 | 187 | 63.6 (6.5) | 64.5 | 3 | 0.00 [0.00, 0.00]* |
 | DualLinkedHashBidiMap | enSSP-J | 30 | 25 | 2.3 | 29.4 | – | 1 | 16.7 (0.0) | 100.0 | 0 |  |
 | DualLinkedHashBidiMap | enSSP-J, no reduction | 10 | 44 | 1.8 | 29.4 | – | 1 | 16.7 (0.0) | 100.0 | 0 | 0.50 [0.50, 0.50] |
 | DualLinkedHashBidiMap | Random + reduction | 30 | 26 | 2.1 | 29.4 | – | 1 | 16.7 (0.0) | 100.0 | 0 | 0.50 [0.50, 0.50] |
@@ -49,7 +49,7 @@ Medians over runs. * = difference from enSSP-J significant (Mann-Whitney U, Holm
 | GrowthList | Random + reduction | 30 | 19 | 1.1 | 59.1 | 40.0 | 8 | 50.0 (0.0) | 88.9 | 0 | 0.50 [0.45, 0.55] |
 | GrowthList | Random, no reduction | 10 | 30 | 0.9 | 59.1 | 40.0 | 8 | 50.0 (0.0) | 88.9 | 0 | 0.48 [0.45, 0.50] |
 | GrowthList | Plain SSP | 3 | 62 | 0.9 | 50.0 | 40.0 | 7 | 43.8 (0.0) | 77.8 | 0 | 0.98 [0.95, 1.00]* |
-| GrowthList | EvoSuite | 30 | 15 | 40.3 | 100.0 | 100.0 | 12 | 75.0 (6.2) | 75.0 | 0 | 0.00 [0.00, 0.00]* |
+| GrowthList | EvoSuite | 30 | 16 | 40.3 | 100.0 | 100.0 | 12 | 75.0 (6.2) | 75.0 | 35 | 0.00 [0.00, 0.00]* |
 | CompositeMap | enSSP-J | 30 | 5 | 0.7 | 35.9 | 23.1 | 26 | 29.9 (0.0) | 63.4 | 0 |  |
 | CompositeMap | enSSP-J, no reduction | 10 | 8 | 0.7 | 35.9 | 23.1 | 26 | 29.9 (0.0) | 63.4 | 0 | 0.50 [0.50, 0.50] |
 | CompositeMap | Random + reduction | 30 | 5 | 0.7 | 35.9 | 23.1 | 26 | 29.9 (0.0) | 63.4 | 0 | 0.50 [0.50, 0.50] |
@@ -61,13 +61,13 @@ Medians over runs. * = difference from enSSP-J significant (Mann-Whitney U, Holm
 | ListOrderedMap | Random + reduction | 30 | 194 | 4.9 | 38.7 | 36.7 | 38 | 31.4 (0.0) | 82.6 | 0 | 0.47 [0.38, 0.55] |
 | ListOrderedMap | Random, no reduction | 10 | 322 | 4.4 | 38.7 | 36.7 | 38 | 31.4 (0.0) | 82.6 | 0 | 0.43 [0.37, 0.48] |
 | ListOrderedMap | Plain SSP | 3 | 567 | 2.5 | 38.7 | 35.0 | 37 | 30.6 (0.0) | 80.4 | 0 | 0.93 [0.87, 0.98]* |
-| ListOrderedMap | EvoSuite | 30 | 67 | 59.5 | 80.4 | 71.7 | 63 | 52.1 (6.6) | 68.1 | 0 | 0.00 [0.00, 0.00]* |
+| ListOrderedMap | EvoSuite | 30 | 78 | 59.5 | 80.4 | 71.7 | 63 | 52.1 (6.6) | 68.1 | 346 | 0.00 [0.00, 0.00]* |
 | SingletonMap | enSSP-J | 30 | 65 | 3.3 | 38.1 | 12.2 | 24 | 34.8 (0.0) | 88.9 | 0 |  |
 | SingletonMap | enSSP-J, no reduction | 10 | 109 | 2.9 | 38.1 | 12.2 | 24 | 34.8 (0.0) | 88.9 | 0 | 0.50 [0.50, 0.50] |
 | SingletonMap | Random + reduction | 30 | 64 | 2.6 | 38.1 | 12.2 | 24 | 34.8 (0.0) | 88.9 | 0 | 0.50 [0.50, 0.50] |
 | SingletonMap | Random, no reduction | 10 | 102 | 2.1 | 38.1 | 12.2 | 24 | 34.8 (0.0) | 88.9 | 0 | 0.50 [0.50, 0.50] |
 | SingletonMap | Plain SSP | 3 | 177 | 1.2 | 38.1 | 12.2 | 24 | 34.8 (0.0) | 88.9 | 0 | 0.50 [0.50, 0.50] |
-| SingletonMap | EvoSuite | 30 | 72 | 55.6 | 97.5 | 93.9 | 60 | 87.0 (2.9) | 88.2 | 0 | 0.00 [0.00, 0.00]* |
+| SingletonMap | EvoSuite | 30 | 72 | 55.6 | 97.5 | 93.9 | 60 | 87.0 (2.9) | 88.2 | 2 | 0.00 [0.00, 0.00]* |
 | StaticBucketMap | enSSP-J | 30 | 16 | 1.5 | 43.5 | 27.4 | 32 | 20.4 (0.0) | 50.8 | 0 |  |
 | StaticBucketMap | enSSP-J, no reduction | 10 | 26 | 1.2 | 43.5 | 27.4 | 32 | 20.4 (0.0) | 50.8 | 0 | 0.50 [0.50, 0.50] |
 | StaticBucketMap | Random + reduction | 30 | 16 | 1.5 | 43.5 | 27.4 | 32 | 20.4 (0.0) | 50.8 | 0 | 0.50 [0.50, 0.50] |
@@ -85,7 +85,7 @@ Medians over runs. * = difference from enSSP-J significant (Mann-Whitney U, Holm
 | CircularFifoQueue | Random + reduction | 30 | 81 | 21.0 | 80.6 | 80.3 | 67 | 82.7 (0.3) | 91.8 | 0 | 0.42 [0.30, 0.54] |
 | CircularFifoQueue | Random, no reduction | 10 | 134 | 15.1 | 80.6 | 80.3 | 67 | 82.7 (0.0) | 91.8 | 0 | 0.30 [0.22, 0.38] |
 | CircularFifoQueue | Plain SSP | 3 | 86 | 1.7 | 73.4 | 65.2 | 50 | 61.7 (0.0) | 76.9 | 0 | 1.00 [1.00, 1.00]* |
-| CircularFifoQueue | EvoSuite | 30 | 35 | 51.5 | 84.7 | 81.8 | 56 | 68.5 (6.8) | 76.7 | 0 | 1.00 [1.00, 1.00]* |
+| CircularFifoQueue | EvoSuite | 30 | 35 | 51.5 | 84.7 | 81.8 | 56 | 68.5 (6.8) | 76.7 | 1 | 1.00 [1.00, 1.00]* |
 | PatriciaTrie | enSSP-J | 30 | 24 | 5.1 | 29.3 | 23.8 | 129 | 24.8 (0.6) | 87.8 | 0 |  |
 | PatriciaTrie | enSSP-J, no reduction | 10 | 44 | 5.7 | 29.3 | 24.0 | 128 | 24.7 (1.4) | 87.8 | 0 | 0.49 [0.26, 0.72] |
 | PatriciaTrie | Random + reduction | 30 | 25 | 4.7 | 29.3 | 24.0 | 129 | 24.8 (0.6) | 88.1 | 0 | 0.42 [0.28, 0.57] |
