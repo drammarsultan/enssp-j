@@ -40,6 +40,9 @@ FIELDS = ["subject", "group", "config", "seed", "budget", "bound", "orderAware",
           "testsRun", "testsFailing", "lineCovered", "lineTotal", "branchCovered", "branchTotal",
           "mutants", "killed", "survived", "noCoverage", "timedOut", "detected", "mutationScore", "killedOfCovered"]
 LOCK = threading.Lock()
+# Classes measured for a subject (coverage and mutants). Defaults to the subject itself; subjects.csv may list
+# the classes that implement it (column "measured", ';'-separated) when the subject class only declares constructors.
+MEASURED = {}
 
 
 def sh(cmd, cwd=None, timeout=None, env=None):
@@ -127,7 +130,9 @@ def measure(cls, test_cls, work, a, evosuite):
     # One JUnit run under JaCoCo: coverage, tests run and failing tests.
     execf = os.path.join(work, "jacoco.exec")
     agent = os.path.join(tools, "lib", "jacocoagent.jar")
-    rc, out, err = sh([java(), "-javaagent:%s=destfile=%s,includes=%s:%s$*" % (agent, execf, cls, cls),
+    tgt = MEASURED.get(cls, [cls])
+    inc = ":".join(c + ":" + c + "$*" for c in tgt)
+    rc, out, err = sh([java(), "-javaagent:%s=destfile=%s,includes=%s" % (agent, execf, inc),
                        "-cp", runcp, "org.junit.runner.JUnitCore", test_cls], timeout=1800)
     m = re.search(r"OK \((\d+) tests?\)", out)
     if m:
@@ -157,12 +162,13 @@ def measure(cls, test_cls, work, a, evosuite):
                 raise RuntimeError("test compilation failed after disabling failing tests: " + e2[-3000:])
             if os.path.exists(execf):
                 os.remove(execf)
-            sh([java(), "-javaagent:%s=destfile=%s,includes=%s:%s$*" % (agent, execf, cls, cls),
+            sh([java(), "-javaagent:%s=destfile=%s,includes=%s" % (agent, execf, inc),
                 "-cp", runcp, "org.junit.runner.JUnitCore", test_cls], timeout=1800)
-    base = os.path.join(classes, cls.replace(".", os.sep))
     cf_args = []
-    for f in [base + ".class"] + sorted(glob.glob(glob.escape(base) + "$*.class")):
-        cf_args += ["--classfiles", f]
+    for c in tgt:
+        base = os.path.join(classes, c.replace(".", os.sep))
+        for f in [base + ".class"] + sorted(glob.glob(glob.escape(base) + "$*.class")):
+            cf_args += ["--classfiles", f]
     csvf = os.path.join(work, "jacoco.csv")
     sh([java(), "-jar", os.path.join(tools, "lib", "jacococli.jar"), "report", execf] + cf_args + ["--csv", csvf])
     lc = lt = bc = bt = 0
@@ -180,7 +186,7 @@ def measure(cls, test_cls, work, a, evosuite):
     rep = os.path.join(work, "pit")
     rc, out, err = sh([java(), "-cp", os.pathsep.join(pitcp + [classes, tc] + extra),
                        "org.pitest.mutationtest.commandline.MutationCoverageReport",
-                       "--reportDir", rep, "--targetClasses", cls + "," + cls + "$*", "--targetTests", test_cls,
+                       "--reportDir", rep, "--targetClasses", ",".join(c + "," + c + "$*" for c in tgt), "--targetTests", test_cls,
                        "--sourceDirs", os.path.join(SUBJ, "src"), "--outputFormats", "CSV",
                        "--timestampedReports=false", "--skipFailingTests=true", "--threads", "1",
                        "--timeoutConst", str(a.pit_timeout_const)], timeout=7200)
@@ -302,6 +308,8 @@ def main():
     subjects = []
     with open(a.subjects) as fh:
         for r in csv.DictReader(fh):
+            if r.get("measured"):
+                MEASURED[r["class"]] = r["measured"].split(";")
             if a.only and r["class"] not in a.only.split(","):
                 continue
             if a.group and r["group"] != a.group:

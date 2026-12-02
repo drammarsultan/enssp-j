@@ -1,16 +1,16 @@
-class,group,source
-sequences.Stack,dev,Symbolic PathFinder examples (linked stack)
-sequences.BinTree,dev,Symbolic PathFinder examples; Visser et al. ISSTA 2006 (binary search tree)
-rbt.TreeMap,dev,Symbolic PathFinder examples; Visser et al. ISSTA 2006 (red-black tree from java.util.TreeMap)
-org.apache.commons.collections4.queue.CircularFifoQueue,dev,Apache Commons Collections 4.4
-org.apache.commons.collections4.map.Flat3Map,dev,Apache Commons Collections 4.4
-org.apache.commons.collections4.map.LRUMap,dev,Apache Commons Collections 4.4
-org.apache.commons.collections4.list.TreeList,dev,Apache Commons Collections 4.4
-org.apache.commons.collections4.bidimap.DualLinkedHashBidiMap,heldout,Apache Commons Collections 4.4
-org.apache.commons.collections4.list.GrowthList,heldout,Apache Commons Collections 4.4
-org.apache.commons.collections4.map.CompositeMap,heldout,Apache Commons Collections 4.4
-org.apache.commons.collections4.map.ListOrderedMap,heldout,Apache Commons Collections 4.4
-org.apache.commons.collections4.map.SingletonMap,heldout,Apache Commons Collections 4.4
-org.apache.commons.collections4.map.StaticBucketMap,heldout,Apache Commons Collections 4.4
-org.apache.commons.collections4.set.CompositeSet,heldout,Apache Commons Collections 4.4
-org.apache.commons.collections4.trie.PatriciaTrie,heldout,Apache Commons Collections 4.4
+class,group,source,measured
+sequences.Stack,dev,Symbolic PathFinder examples (linked stack),
+sequences.BinTree,dev,Symbolic PathFinder examples; Visser et al. ISSTA 2006 (binary search tree),
+rbt.TreeMap,dev,Symbolic PathFinder examples; Visser et al. ISSTA 2006 (red-black tree from java.util.TreeMap),
+org.apache.commons.collections4.queue.CircularFifoQueue,dev,Apache Commons Collections 4.4,
+org.apache.commons.collections4.map.Flat3Map,dev,Apache Commons Collections 4.4,
+org.apache.commons.collections4.map.LRUMap,dev,Apache Commons Collections 4.4,
+org.apache.commons.collections4.list.TreeList,dev,Apache Commons Collections 4.4,
+org.apache.commons.collections4.bidimap.DualLinkedHashBidiMap,heldout,Apache Commons Collections 4.4,
+org.apache.commons.collections4.list.GrowthList,heldout,Apache Commons Collections 4.4,
+org.apache.commons.collections4.map.CompositeMap,heldout,Apache Commons Collections 4.4,
+org.apache.commons.collections4.map.ListOrderedMap,heldout,Apache Commons Collections 4.4,
+org.apache.commons.collections4.map.SingletonMap,heldout,Apache Commons Collections 4.4,
+org.apache.commons.collections4.map.StaticBucketMap,heldout,Apache Commons Collections 4.4,
+org.apache.commons.collections4.set.CompositeSet,heldout,Apache Commons Collections 4.4,
+org.apache.commons.collections4.trie.PatriciaTrie,heldout,Apache Commons Collections 4.4,org.apache.commons.collections4.trie.PatriciaTrie;org.apache.commons.collections4.trie.AbstractPatriciaTrie
