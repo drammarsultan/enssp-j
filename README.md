@@ -14,6 +14,9 @@ differs from the published descriptions.
    enums, and `Object`/`Comparable`/`Number`/`Serializable`, which receive boxed integers). Each
    access program is instantiated with values from the pool (`-1, 0, 1, 2, 3, 5`; `""`, `"a"`,
    `"b"`; both booleans; all enum constants), at most 12 argument tuples per access program.
+   Public methods inherited from a non-public superclass count as access programs too, and a type
+   parameter that the class fixes (e.g. `K = String` in `PatriciaTrie extends
+   AbstractPatriciaTrie<String, V>`) receives values of that type.
    `equals`, `hashCode`, `toString`, `clone`, iterators, streams, `forEach` and `toArray` are
    excluded. With `--object-args`, arrays, collections and objects built through public
    constructors are supplied too.

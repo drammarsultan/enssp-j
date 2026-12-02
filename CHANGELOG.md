@@ -24,8 +24,16 @@ described and evaluated in the revised manuscript is 1.2.0.
 * **JUnit 5.** `--junit 5` writes JUnit Jupiter tests (`assertThrows` for expected exceptions).
 * **Order-aware abstraction.** `--order-aware` adds the iteration order of `Map` and `Iterable`
   instances as a state variable.
-* Continuous integration on Java 11, 17, 21 and 25; new tests for isolation, the state model and
-  JUnit 5 output.
+* **Inherited access programs.** Public methods that a public class inherits from a non-public
+  superclass (javac's visibility bridges, e.g. `PatriciaTrie.put` declared in the package-private
+  `AbstractPatriciaTrie`) were dropped with the other bridge methods; they are now access programs,
+  and type parameters fixed by the class (`K = String`) receive values of that type.
+* Expected-exception checks in JUnit 4 output catch `Throwable` and test the type, so that a checked
+  exception the method does not declare no longer makes the test fail to compile.
+* Continuous integration on Java 11, 17, 21 and 25; new tests for isolation, the state model,
+  inherited access programs and JUnit 5 output.
+* The evaluation scripts (`experiments/`) regenerate every table and figure of the paper; the raw
+  results are in `experiments/results/`.
 
 ## 1.1.0
 
