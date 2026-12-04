@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.2.0
+## 1.2.0 — 2026-12-04
 
 Changes made for the revision of the SoftwareX manuscript (SOFTX-D-26-01371). The version
 described and evaluated in the revised manuscript is 1.2.0.

@@ -2,7 +2,7 @@ cff-version: 1.2.0
 message: "If you use enSSP-J, please cite it as below."
 title: "enSSP-J: enhanced state-sensitivity partitioning test generator for stateful Java classes"
 version: 1.2.0
-date-released: 2026-12-15
+date-released: 2026-12-04
 license: MIT
 repository-code: "https://github.com/drammarsultan/enssp-j"
 doi: 10.5281/zenodo.23089867
